@@ -22,6 +22,51 @@ import { dataRootGate, refusalPage } from "@/lib/data-root-gate.mjs";
 // was. It is what a local companion client needs: a browser extension calls
 // from a chrome-extension:// origin, which Fetch Metadata always reports as
 // "cross-site", so every one of its requests is refused otherwise.
+function unauthorized() {
+  return new NextResponse("Authentication required", {
+    status: 401,
+    headers: { "WWW-Authenticate": 'Basic realm="Career Ops", charset="UTF-8"' },
+  });
+}
+
+function sameSecret(received: string, expected: string) {
+  const left = new TextEncoder().encode(received);
+  const right = new TextEncoder().encode(expected);
+  let difference = left.length === right.length ? 0 : 1;
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    difference |= (left[index] ?? 0) ^ (right[index] ?? 0);
+  }
+  return difference === 0;
+}
+
+function checkAuthentication(req: NextRequest) {
+  const username = process.env.CAREER_OPS_AUTH_USERNAME;
+  const password = process.env.CAREER_OPS_AUTH_PASSWORD;
+  if (!username && !password) return null;
+  if (!username || !password) {
+    return NextResponse.json({ error: "Authentication is not configured" }, { status: 503 });
+  }
+
+  const authorization = req.headers.get("authorization");
+  if (!authorization?.startsWith("Basic ")) return unauthorized();
+
+  let decoded: string;
+  try {
+    decoded = atob(authorization.slice(6));
+  } catch {
+    return unauthorized();
+  }
+
+  const separator = decoded.indexOf(":");
+  if (separator < 0) return unauthorized();
+  const receivedUsername = decoded.slice(0, separator);
+  const receivedPassword = decoded.slice(separator + 1);
+  if (!sameSecret(receivedUsername, username) || !sameSecret(receivedPassword, password)) {
+    return unauthorized();
+  }
+  return null;
+}
+
 export function proxy(req: NextRequest) {
   const decision = checkRequest({
     secFetchSite: req.headers.get("sec-fetch-site"),
@@ -33,6 +78,8 @@ export function proxy(req: NextRequest) {
   if (!decision.ok) {
     return NextResponse.json({ error: decision.reason }, { status: decision.status });
   }
+  const authenticationFailure = checkAuthentication(req);
+  if (authenticationFailure) return authenticationFailure;
   // After the origin guard, never before it: the refusal names a folder on the
   // user's disk, which a caller the guard refuses has no business reading.
   const refused = dataRootGate(req.nextUrl.pathname, careerOpsRoot);
@@ -58,4 +105,4 @@ export function proxy(req: NextRequest) {
 // but only if it runs. Build assets stay out: they are the same for every user,
 // carry nothing of theirs, and a caller who cannot read a page has no use for
 // the chunk that renders it.
-export const config = { matcher: "/((?!_next/static|_next/image|favicon.ico).*)" };
+export const config = { matcher: "/((?!api/health|_next/static|_next/image|favicon.ico).*)" };

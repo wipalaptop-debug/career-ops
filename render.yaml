@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: career-ops
+    runtime: docker
+    plan: 1c-2g
+    dockerfilePath: ./Dockerfile.render
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: CAREER_OPS_DATA_DIR
+        value: /var/data/career-ops
+      - key: CAREER_OPS_WEB_ALLOWED_HOSTS
+        fromService:
+          name: career-ops
+          type: web
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      - key: CAREER_OPS_AUTH_USERNAME
+        value: glenn
+      - key: CAREER_OPS_AUTH_PASSWORD
+        generateValue: true
+    disk:
+      name: career-ops-data
+      mountPath: /var/data
+      sizeGB: 10
