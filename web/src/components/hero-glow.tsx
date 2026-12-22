@@ -11,12 +11,22 @@ const GrainGradient = dynamic(
   { ssr: false },
 );
 
+function supportsWebGL() {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
 export function HeroGlow() {
   const [show, setShow] = useState(false);
   const [dark, setDark] = useState(true);
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!supportsWebGL()) return;
 
     const readTheme = () => setDark(document.documentElement.classList.contains("dark"));
     readTheme();
