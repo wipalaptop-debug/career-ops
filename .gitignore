@@ -319,3 +319,8 @@ web/out/
 # Regenerate with `npm run harvest:buildlist`.
 buildlist-*.yml
 buildlist-*.yml.progress.json
+
+# Cloudflare local credentials and build state
+.dev.vars
+.dev.vars.*
+.wrangler/
