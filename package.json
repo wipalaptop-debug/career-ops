@@ -96,7 +96,9 @@
     "build:dashboard": "node build-dashboard.mjs",
     "serve:dashboard": "cd dashboard && go run .",
     "postinstall": "node -e \"process.exit(['','0','false'].includes((process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD||'').toLowerCase())?1:0)\" || npx playwright install chromium || npx playwright install chromium || node -e \"console.warn('\\ncareer-ops: could not install Playwright Chromium. Everything else is installed; PDF generation and browser checks need it. Run: npx playwright install chromium')\"",
-    "manifesto": "node manifesto.mjs"
+    "manifesto": "node manifesto.mjs",
+    "deploy:cloudflare": "wrangler deploy",
+    "check:cloudflare": "wrangler deploy --dry-run --containers-rollout=none"
   },
   "keywords": [
     "ai",
@@ -129,5 +131,8 @@
     "pdfjs-dist": "6.5.438",
     "playwright": "1.65.2",
     "undici": "^8.13.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }

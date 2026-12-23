@@ -47,3 +47,8 @@ templates/cover-*.html
 web/.next
 dashboard/career-dashboard
 dashboard/career-dashboard.exe
+
+# Cloudflare local credentials and build state
+.dev.vars
+.dev.vars.*
+.wrangler

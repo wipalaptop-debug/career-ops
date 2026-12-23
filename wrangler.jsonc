@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "career-ops",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "containers": [
+    {
+      "class_name": "CareerOpsContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile.cloudflare"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CAREER_OPS_CONTAINER",
+        "class_name": "CareerOpsContainer"
+      }
+    ]
+  },
+  "exports": {
+    "CareerOpsContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "CAREER_OPS_AUTH_USERNAME": "glenn",
+    "R2_BUCKET_NAME": "career-ops-data"
+  },
+  // Preserve R2_ACCOUNT_ID, public hostnames, and other runtime values added
+  // through the dashboard. Secrets are preserved independently of this flag.
+  "keep_vars": true
+}

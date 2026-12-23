@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+required=(
+  R2_ACCOUNT_ID
+  R2_BUCKET_NAME
+  AWS_ACCESS_KEY_ID
+  AWS_SECRET_ACCESS_KEY
+  CAREER_OPS_AUTH_USERNAME
+  CAREER_OPS_AUTH_PASSWORD
+  CAREER_OPS_WEB_ALLOWED_HOSTS
+)
+for name in "${required[@]}"; do
+  if [[ -z "${!name:-}" ]]; then
+    printf 'Missing required container environment variable: %s\n' "$name" >&2
+    exit 1
+  fi
+done
+
+export CAREER_OPS_DATA_DIR="${CAREER_OPS_DATA_DIR:-/mnt/r2/career-ops}"
+export PORT="${PORT:-10000}"
+mount_path=/mnt/r2
+fuse_pid=
+app_pid=
+
+cleanup() {
+  status=$?
+  trap - EXIT TERM INT
+
+  if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
+    kill -TERM "$app_pid" 2>/dev/null || true
+  fi
+  pkill -TERM -f 'generate-pdf.mjs --pdf-server' 2>/dev/null || true
+  if [[ -n "$app_pid" ]]; then
+    wait "$app_pid" 2>/dev/null || true
+  fi
+
+  if mountpoint -q "$mount_path"; then
+    fusermount -u "$mount_path" 2>/dev/null || true
+  fi
+  if [[ -n "$fuse_pid" ]]; then
+    wait "$fuse_pid" 2>/dev/null || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+mkdir -p "$mount_path"
+/usr/local/bin/tigrisfs \
+  --endpoint "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+  --region auto \
+  -f "$R2_BUCKET_NAME" "$mount_path" &
+fuse_pid=$!
+
+attempt=0
+until mountpoint -q "$mount_path"; do
+  if ! kill -0 "$fuse_pid" 2>/dev/null; then
+    echo 'The R2 filesystem exited before mounting' >&2
+    exit 1
+  fi
+  attempt=$((attempt + 1))
+  if [[ "$attempt" -ge 60 ]]; then
+    echo 'Timed out mounting the R2 filesystem' >&2
+    exit 1
+  fi
+  sleep 1
+done
+
+mkdir -p "$CAREER_OPS_DATA_DIR"
+
+# Fail readiness when basic operations used by Career Ops locks and atomic
+# writes do not work. This is a smoke test, not a claim of full POSIX support.
+probe_base="$CAREER_OPS_DATA_DIR/.cloudflare-storage-probe-$$-$(date +%s%N)-$RANDOM"
+probe_tmp="$probe_base.tmp"
+probe_lock="$probe_base.lock"
+printf 'career-ops-storage-probe\n' > "$probe_tmp"
+mv "$probe_tmp" "$probe_base"
+grep -qx 'career-ops-storage-probe' "$probe_base"
+mkdir "$probe_lock"
+rmdir "$probe_lock"
+rm "$probe_base"
+
+cd /app
+node web/server.mjs start -H 0.0.0.0 -p "$PORT" &
+app_pid=$!
+
+# If either the app or the mount exits, stop the container so the Worker can
+# start a clean replacement instead of serving against a missing data root.
+set +e
+wait -n "$app_pid" "$fuse_pid"
+status=$?
+set -e
+if kill -0 "$app_pid" 2>/dev/null; then
+  echo 'The R2 filesystem stopped while Career Ops was running' >&2
+  status=1
+fi
+exit "$status"

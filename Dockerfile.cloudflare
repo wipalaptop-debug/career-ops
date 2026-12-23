@@ -1,0 +1,49 @@
+FROM node:22-bookworm AS node22
+
+FROM mcr.microsoft.com/playwright:v1.65.2-jammy AS build
+COPY --from=node22 /usr/local /usr/local
+
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+RUN npm install --no-audit --no-fund
+
+COPY web/package.json web/package-lock.json ./web/
+RUN npm --prefix web install --no-audit --no-fund
+
+COPY . .
+RUN npm --prefix web run build
+
+FROM mcr.microsoft.com/playwright:v1.65.2-jammy AS runtime
+COPY --from=node22 /usr/local /usr/local
+
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    CAREER_OPS_DATA_DIR=/mnt/r2/career-ops \
+    PORT=10000
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl fuse procps tini \
+    && ARCH=$(uname -m) \
+    && case "$ARCH" in x86_64) ARCH=amd64 ;; aarch64) ARCH=arm64 ;; *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;; esac \
+    && curl -fL "https://github.com/tigrisdata/tigrisfs/releases/download/v1.2.1/tigrisfs_1.2.1_linux_${ARCH}.tar.gz" -o /tmp/tigrisfs.tar.gz \
+    && tar -xzf /tmp/tigrisfs.tar.gz -C /usr/local/bin/ \
+    && chmod +x /usr/local/bin/tigrisfs \
+    && rm /tmp/tigrisfs.tar.gz \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=build /app /app
+COPY cloudflare/container-start /usr/local/bin/career-ops-cloudflare-start
+RUN chmod +x /usr/local/bin/career-ops-cloudflare-start
+
+EXPOSE 10000
+ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
+CMD ["bash", "/usr/local/bin/career-ops-cloudflare-start"]
