@@ -31,11 +31,14 @@ export class CareerOpsContainer extends DurableObject {
 
     // The container listens on plain HTTP, but Career Ops' proxy must still see
     // the real public Host for its same-origin and public-host checks.
+    // getTcpPort derives the HTTP Host header from the request URL's host, so
+    // keep the public hostname in url.host rather than a placeholder host.
     const url = new URL(request.url);
     url.protocol = "http:";
-    url.host = "container";
+    url.host = requestHost(request);
     const forwarded = new Request(url, request);
     forwarded.headers.set("host", requestHost(request));
+    forwarded.headers.set("x-forwarded-host", requestHost(request));
     return this.ctx.container.getTcpPort(APPLICATION_PORT).fetch(forwarded);
   }
 
